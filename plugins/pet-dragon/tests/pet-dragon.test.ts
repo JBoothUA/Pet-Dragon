@@ -70,6 +70,8 @@ import {
   pathsInText,
   recordAffinity,
   formatStandup,
+  formatPodStandup,
+  podStandupJql,
   standupSince,
   localDay,
   parseJsonAny,
@@ -168,7 +170,8 @@ function stubSession(on, asked: string[], answer: string, opened: string[] = [])
     else if (argv.includes('pipeline query')) stdout = PIPELINES
     else if (argv.includes('--porcelain=v2')) stdout = GIT_STATUS
     else if (argv.includes('user.email')) stdout = 'me@example.com'
-    else if (argv.includes(' log ')) stdout = 'abc1234 C3-1 Fix the thing\ndef5678 C3-2 Add another'
+    else if (argv.includes('%x09%an')) stdout = 'abc1234\tSam\tsam@example.com\tC3-1 Fix the thing\ndef5678\tSam\tsam@example.com\tC3-2 Add another'
+    else if (argv.includes(' log ')) stdout ='abc1234 C3-1 Fix the thing\ndef5678 C3-2 Add another'
     return { value: { exitCode: 0, stdout, stderr: '' } }
   })
   on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: SEQ_EVENTS } }))
@@ -355,6 +358,10 @@ test('/dragon standup gathers Jira, PRs and commits', async ($, on) => {
   expect(out.text).toContain('Fix it')
   expect(out.text).not.toContain('Other repo')
   expect(out.text).toContain('last: C3-1 Fix the thing')
+  // The pod is the default: every row says who did it (the stubbed ticket has no assignee, the PR and commits are Sam's)
+  expect(out.text).toMatch(/Unassigned\s+Jira/)
+  expect(out.text).toMatch(/Sam\s+PR\s+/)
+  expect(out.text).toMatch(/Sam\s+Git\s+2 commits/)
 })
 
 test('pressing the band Standup button prints the standup into the chat', async ($, on) => {
@@ -527,6 +534,47 @@ test('standup picks the previous working day and formats every section', () => {
   expect(text.split('\n')).toEqual(['Standup since Fri 11-13', 'Jira  C3-1 Done Do a thing', 'PR    merged Fix it (3c)', 'Git   1 commit, last: Fix'])
   expect(text).not.toContain('Elsewhere')
   expect(formatStandup({ since: new Date(), issues: undefined, prs: undefined, commits: undefined })).toContain('Jira  unreadable')
+})
+
+test('pod standup leads every row with who did it', () => {
+  expect(podStandupJql('C3Pod2', '2026-11-13')).toBe('project = C3 AND labels = "C3Pod2" AND updated >= "2026-11-13" ORDER BY updated DESC')
+  const text = formatPodStandup({
+    since: new Date(Date.UTC(2026, 10, 13)),
+    issues: [
+      { key: 'C3-1', summary: 'Do a thing', status: { name: 'Done' }, assignee: { accountId: 'a', displayName: 'Ann Lee' } },
+      { key: 'C3-2', summary: 'Mine', status: { name: 'Code Review' }, assignee: { accountId: 'me', displayName: 'Jesse Booth' } },
+      { key: 'C3-3', summary: 'Nobody', status: { name: 'New' } },
+    ],
+    prs: [
+      { title: 'Fix it', state: 'MERGED', commentCount: 3, url: 'u1', repo: { id: 'r' }, author: { accountId: 'a', displayName: 'Ann Lee' } },
+      { title: 'Fix it', state: 'MERGED', url: 'u1', repo: { id: 'r' }, author: { accountId: 'a', displayName: 'Ann Lee' } },
+      { title: 'Elsewhere', url: 'u2', repo: { id: 'x' }, author: { accountId: 'a', displayName: 'Ann Lee' } },
+    ],
+    commits: [
+      { author: 'ann  LEE', subject: 'Fix' },
+      { author: 'ann lee', subject: 'Earlier' },
+      { author: 'bkim', email: 'BKim@movedocs.com', subject: 'By email prefix' },
+      { author: 'Stranger', email: 'x@movedocs.com', subject: 'x' },
+    ],
+    members: [{ id: 'a', name: 'Ann Lee' }, { id: 'b', name: 'Bo Kim' }, { id: 'c', name: 'Ann Cho' }],
+    meId: 'me',
+    podLabel: 'C3Pod2',
+    repoId: 'r',
+  })
+  const rows = text.split('\n')
+  expect(rows[0]).toBe('Standup since Fri 11-13 (C3Pod2)')
+  // You first, then the rest by name; "Ann" is widened because two Anns are in the pod; the unassigned ticket is not hidden
+  expect(rows[1]).toMatch(/^Jesse\s+Jira\s+C3-2\s+Code Review\s+Mine$/)
+  expect(text).toMatch(/Ann C\.\s+quiet/)
+  expect(text).toMatch(/Ann L\.\s+Jira\s+C3-1\s+Done\s+Do a thing/)
+  expect(text).toMatch(/Ann L\.\s+PR\s+merged\s+Fix it \(3c\)/)
+  expect(text.match(/Fix it/g)).toHaveLength(1)
+  expect(text).toMatch(/Ann L\.\s+Git\s+2 commits, last: Fix/)
+  expect(text).toMatch(/Bo\s+Git\s+1 commit, last: By email prefix/)
+  expect(text).toMatch(/Unassigned\s+Jira\s+C3-3/)
+  expect(text).not.toContain('Elsewhere')
+  expect(rows[rows.length - 1]).toBe('Git   1 commit by authors not matched to the pod')
+  expect(formatPodStandup({ since: new Date(), issues: undefined, prs: undefined, commits: undefined })).toContain('PR    unreadable')
 })
 
 test('release radar names prod, next and development', () => {

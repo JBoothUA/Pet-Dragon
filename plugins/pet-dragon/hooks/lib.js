@@ -1330,6 +1330,84 @@ export function formatStandup({ since, issues, prs, commits, repoId }) {
   return lines.join('\n')
 }
 
+// The pod's tickets that changed since `day`, whoever they are assigned to
+export function podStandupJql(podLabel, day) {
+  return 'project = C3 AND labels = "' + podLabel + '" AND updated >= "' + day + '" ORDER BY updated DESC'
+}
+
+// One person from many spellings: "Pinal Bhimani" and "pinal  bhimani" are the same, so are two Jira accounts with one name
+const personKey = (name) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+// First names, widened to "First L." only where two people would otherwise look alike
+function shortNames(names) {
+  const first = (n) => String(n).trim().split(/\s+/)[0]
+  const count = new Map()
+  for (const n of names) count.set(first(n).toLowerCase(), (count.get(first(n).toLowerCase()) ?? 0) + 1)
+  return new Map(
+    names.map((n) => {
+      const parts = String(n).trim().split(/\s+/)
+      const dup = count.get(first(n).toLowerCase()) > 1 && parts.length > 1
+      return [n, dup ? parts[0] + ' ' + parts[parts.length - 1][0] + '.' : parts[0]]
+    }),
+  )
+}
+
+// The pod's standup: the same three sources as formatStandup, but one row per item led by who did it, so a pasted line still says who.
+// issues: Jira rows (assignee), prs: every member's PRs, commits: { author, subject } from git, members: { id, name } known from the sprint.
+// meId: your Atlassian account, listed first. A member with nothing in any source reads "quiet".
+export function formatPodStandup({ since, issues, prs, commits, members = [], meId, podLabel, repoId }) {
+  const lines = ['Standup since ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][since.getUTCDay()] + ' ' + since.toISOString().slice(5, 10) + (podLabel ? ' (' + podLabel + ')' : '')]
+  const people = new Map()
+  const person = (name, id) => {
+    const k = personKey(name) || 'unassigned'
+    if (!people.has(k)) people.set(k, { name: name || 'Unassigned', ids: new Set(), jira: [], prs: [], commits: [] })
+    const p = people.get(k)
+    if (id) p.ids.add(id)
+    return p
+  }
+  for (const m of members) person(m.name, m.id)
+  const jira = Array.isArray(issues) ? issues : undefined
+  for (const i of jira ?? []) person(i.assignee?.displayName, i.assignee?.accountId).jira.push(i)
+  const all = Array.isArray(prs) ? (repoId ? prs.filter((p) => p.repo?.id === repoId) : prs) : undefined
+  const seen = new Set()
+  for (const p of all ?? []) {
+    if (seen.has(p.url ?? p.title)) continue
+    seen.add(p.url ?? p.title)
+    person(p.author?.displayName, p.author?.accountId).prs.push(p)
+  }
+  // A commit belongs to a pod member by author name, or by the email prefix the company uses (first initial + last name: rsilva, pbhimani)
+  const aliases = new Map([...people.keys()].map((k) => [k, k]))
+  for (const [k, p] of people) {
+    const t = p.name.trim().toLowerCase().split(/\s+/)
+    const alias = t.length > 1 ? personKey(t[0][0] + t[t.length - 1]) : ''
+    if (alias && !aliases.has(alias)) aliases.set(alias, k)
+  }
+  let unmatched = 0
+  for (const c of commits ?? []) {
+    const k = aliases.get(personKey(c.author)) ?? aliases.get(personKey(String(c.email ?? '').split('@')[0]))
+    if (k) people.get(k).commits.push(c)
+    else unmatched++
+  }
+  if (!jira) lines.push('Jira  unreadable (twg logged in?)')
+  if (!all) lines.push('PR    unreadable (twg logged in?)')
+  if (!commits) lines.push('Git   unreadable')
+  const list = [...people.values()].sort((a, b) => Number(b.ids.has(meId)) - Number(a.ids.has(meId)) || a.name.localeCompare(b.name))
+  const short = shortNames(list.map((p) => p.name))
+  const w = Math.max(0, ...[...short.values()].map((s) => s.length)) + 1
+  const kw = Math.max(0, ...list.flatMap((p) => p.jira.map((i) => String(i.key).length))) + 1
+  const sw = Math.max(0, ...list.flatMap((p) => p.jira.map((i) => String(i.status?.name ?? '?').length))) + 1
+  const pad = (v, n) => String(v).padEnd(n)
+  for (const p of list) {
+    const who = pad(short.get(p.name), w)
+    for (const i of p.jira) lines.push(who + 'Jira  ' + pad(i.key, kw) + pad(i.status?.name ?? '?', sw) + shorten(i.summary, 45))
+    for (const r of p.prs) lines.push(who + 'PR    ' + pad(String(r.state ?? '?').toLowerCase(), 7) + shorten(r.title, 45) + (r.commentCount ? ' (' + r.commentCount + 'c)' : ''))
+    if (p.commits.length) lines.push(who + 'Git   ' + p.commits.length + ' commit' + (p.commits.length === 1 ? '' : 's') + ', last: ' + shorten(p.commits[0].subject, 45))
+    if (!p.jira.length && !p.prs.length && !p.commits.length) lines.push(who + 'quiet')
+  }
+  if (unmatched) lines.push('Git   ' + unmatched + ' commit' + (unmatched === 1 ? '' : 's') + ' by authors not matched to the pod')
+  return lines.join('\n')
+}
+
 // ---- Skill suggestions ----
 
 const STOP = new Set(

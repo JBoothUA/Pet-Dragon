@@ -105,7 +105,11 @@ The **PC** light reads this computer every 15 seconds: RAM, CPU and the system d
 
 ## Standup
 
-`/dragon standup` prints what changed since the previous working day (yesterday, or Friday on a Monday): your Jira issues updated, your Bitbucket PRs updated (open, merged or declined, in `pr_repo_id`'s repo), and your own commits across all local branches. The three sources run in parallel, and one that fails (say `twg` is logged out) says so without hiding the others. The **[ Standup ]** button at the end of the Comm row (the first row of lights) prints the same text into the chat (a dim line, not sent to Claude). The pane's **u** button shows it inside `/dragon` instead.
+`/dragon standup` prints what changed since the previous working day (yesterday, or Friday on a Monday): Jira issues updated, Bitbucket PRs updated (open, merged or declined, in `pr_repo_id`'s repo), and commits across all local branches. The sources run in parallel, and one that fails (say `twg` is logged out) says so without hiding the others.
+
+By default (`standup_scope` = `pod`) it covers the whole pod, the tickets carrying `bug_pod_label`, and **every row starts with who did it**, so a pasted line still says who. You come first, then everyone else by name; a first name is widened to `Ann L.` only when two people share it. A ticket is credited to its assignee, a PR to its author, and a commit to its author. Git authors are matched to Jira people by name, or by the email prefix the company uses (first initial plus last name, such as `rsilva`); commits by anyone else are counted on a last line rather than listed. A pod member with nothing in any source reads `quiet`. Pod members are the open sprint's Dev1s plus anyone assigned an updated ticket, and each gets one PR query. Commits come from your local refs, so fetch first to see teammates' newest. Set `standup_scope` to `me` for the old view: only your own tickets, PRs and commits.
+
+ The **[ Standup ]** button at the end of the Comm row (the first row of lights) prints the same text into the chat (a dim line, not sent to Claude). The pane's **u** button shows it inside `/dragon` instead.
 
 `/dragon sleep` puts Dragon to sleep at once instead of waiting for `sleepy_after_minutes`; typing anything wakes it.
 

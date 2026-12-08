@@ -80,6 +80,8 @@ import {
   testLight,
   testKind,
   formatStandup,
+  formatPodStandup,
+  podStandupJql,
   standupSince,
   localDay,
   indexSkills,
@@ -119,6 +121,8 @@ const DEFAULTS = {
   // The Pts and Pod lights: which Jira statuses count as done, and how many closed sprints make the average
   points_done_statuses: POINTS_DONE_STATUSES,
   points_history_sprints: 6,
+  // pod = everyone in bug_pod_label, each row led by who did it; me = only you
+  standup_scope: 'pod',
   db_scripts_dir: '',
   auto_test_command: '',
   auto_fe_test_command: '',
@@ -1249,12 +1253,52 @@ async function runStandup($) {
       return undefined
     }
   }
+  if (opts.standup_scope !== 'me' && opts.bug_pod_label) return runPodStandup($, since, day, query)
   const [jira, prs, commits] = await Promise.all([
     query(['twg', 'jira', 'workitem', 'query', '--jql', 'assignee = currentUser() AND updated >= "' + day + '" ORDER BY updated DESC', '--limit', '50', '-o', 'json', '--output-summary', 'none']),
     query(['twg', 'prs', 'query', '--scope', 'me', '--role', 'any', '--state', 'all', '--updated-since', day, '-o', 'json', '--output-summary', 'none']),
     gitLog(),
   ])
   return formatStandup({ since, issues: jira?.data?.issues, prs: prs?.data?.pullRequests, commits, repoId: opts.pr_repo_id })
+}
+
+// The pod's standup: the pod's changed tickets, each member's PRs, and everyone's commits, so every row can say who did it.
+// Members are the open sprint's Dev1s (the Pod light's source) plus anyone assigned an updated ticket, plus you.
+async function runPodStandup($, since, day, query) {
+  const gitLog = async () => {
+    if (!repoRoot) return undefined
+    try {
+      const r = await $.process.run(['git', '-C', repoRoot, 'log', '--all', '--no-merges', '--since=' + day, '--pretty=format:%h%x09%an%x09%ae%x09%s'], { timeoutMs: 20_000 })
+      if (r.exitCode !== 0) return undefined
+      return r.stdout
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((l) => {
+          const [, author = '', email = '', ...subject] = l.split('\t')
+          return { author, email, subject: subject.join('\t') }
+        })
+    } catch {
+      return undefined
+    }
+  }
+  const [jira, sprint, commits] = await Promise.all([
+    query(['twg', 'jira', 'workitem', 'query', '--jql', podStandupJql(opts.bug_pod_label, day), '--limit', '100', '-o', 'json', '--output-summary', 'none']),
+    sprintIssues($, sprintJql(opts.bug_pod_label, 'open')).catch(() => undefined),
+    gitLog(),
+  ])
+  const issues = jira?.data?.issues
+  const byId = new Map()
+  for (const i of sprint ?? []) if (i.dev) byId.set(i.dev.id, { id: i.dev.id, name: i.dev.name })
+  for (const i of Array.isArray(issues) ? issues : []) if (i.assignee?.accountId) byId.set(i.assignee.accountId, { id: i.assignee.accountId, name: i.assignee.displayName })
+  if (!byId.has(opts.my_account_id)) byId.set(opts.my_account_id, { id: opts.my_account_id, name: 'Me' })
+  const members = [...byId.values()]
+  // One PR query per person; a query that fails is skipped, and only when all fail does the PR section say unreadable
+  const perMember = await Promise.all(
+    members.map((m) => query(['twg', 'prs', 'query', '--scope', 'user', '--account-id', m.id, '--role', 'author', '--state', 'all', '--updated-since', day, '-o', 'json', '--output-summary', 'none'])),
+  )
+  const prs = perMember.some((r) => r) ? perMember.flatMap((r) => r?.data?.pullRequests ?? []) : undefined
+  // 'Me' only stands in for your account so your PRs get queried; your real name comes from your own tickets and PRs
+  return formatPodStandup({ since, issues, prs, commits, members: members.filter((m) => m.name !== 'Me'), meId: opts.my_account_id, podLabel: opts.bug_pod_label, repoId: opts.pr_repo_id })
 }
 
 // The Standup buttons (band and pane): gather it, then show it in the /dragon pane
