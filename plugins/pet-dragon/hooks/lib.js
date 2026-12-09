@@ -327,8 +327,8 @@ export function meetLight(m, nowMs) {
   const short = left.length
     ? left.length + ' meeting(s) left today; ' + (onNow ? 'one is on now; ' : '') + nextText + (upcoming && first ? '. Tomorrow starts at ' + clock12(first.start) : '')
     : 'No more meetings today' + (first ? ', next meeting tomorrow at ' + clock12(first.start) : ', and none tomorrow')
-  // Nothing left today: the light says when the next meeting is (tomorrow's first) instead of a bare 0
-  const value = left.length ? String(left.length) : first ? clock12(first.start) : '0'
+  // The light always shows the time of the next meeting, never a count: the next one today that has not started, else tomorrow's first
+  const value = upcoming ? clock12(upcoming.start) : first ? clock12(first.start) : 'none'
   return { color: soon ? COLORS.amber : left.length ? COLORS.teal : COLORS.green, value, short, detail, tomorrowFirst: first ? clock12(first.start) : undefined }
 }
 

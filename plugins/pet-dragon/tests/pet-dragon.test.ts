@@ -802,7 +802,7 @@ test('meetings light counts what is still to come and names tomorrow\'s first me
     ],
   }
   const l = meetLight(m, now)
-  expect(l.value).toBe('2')
+  expect(l.value).toBe('1:30pm')
   expect(l.detail.join('|')).not.toContain('Standup')
   expect(l.detail.join('|')).toContain('1:30pm-2:00pm  Design review (Teams)')
   expect(l.detail.join('|')).toContain('first at 8:00am  Early sync')
@@ -1133,11 +1133,14 @@ test('one person with two Jira accounts is one name in the pod, and still me whe
   expect(st.me).toBe(8)
 })
 
-test('the Mtgs light says when the next meeting is once nothing is left today', () => {
+test('the Mtgs light always shows the time of the next meeting, never a count', () => {
   const now = Date.parse('2026-11-16T18:00:00')
   const m = { outlook: 'on', meetings: [{ start: '2026-11-17T08:00', end: '2026-11-17T08:30', subject: 'Early sync', allDay: false }] }
   expect(meetLight(m, now).value).toBe('8:00am')
-  expect(meetLight({ outlook: 'on', meetings: [] }, now).value).toBe('0')
+  expect(meetLight({ outlook: 'on', meetings: [] }, now).value).toBe('none')
+  // one on now and nothing else today: the light shows tomorrow's first, not a count
+  const inProgress = { outlook: 'on', meetings: [{ start: '2026-11-16T17:30', end: '2026-11-16T18:30', subject: 'Late', allDay: false }, { start: '2026-11-17T08:00', end: '2026-11-17T08:30', subject: 'Early sync', allDay: false }] }
+  expect(meetLight(inProgress, Date.parse('2026-11-16T18:00:00')).value).toBe('8:00am')
 })
 
 test('a PR with a failing pipeline or no activity needs attention on the PRs light', () => {
