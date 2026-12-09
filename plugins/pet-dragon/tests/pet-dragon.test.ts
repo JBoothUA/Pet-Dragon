@@ -809,13 +809,34 @@ test('meetings light counts what is still to come and names tomorrow\'s first me
   expect(l.tomorrowFirst).toBe('8:00am')
   expect(l.color).toBe('#ffc107')
   expect(meetLight({ outlook: 'off' }, now).value).toBe('off')
-  expect(meetLight({ outlook: 'on', meetings: [] }, now).short).toBe('No more meetings today')
-  const at = (h: number, mi: number) => new Date(2026, 10, 16, h, mi).getTime()
+  expect(meetLight({ outlook: 'on', meetings: [] }, now).short).toBe('No more meetings today, and none tomorrow')
+  const at =(h: number, mi: number) => new Date(2026, 10, 16, h, mi).getTime()
   expect(shouldRemindMeeting(at(15, 0), 999999, undefined)).toBe(false)
   expect(shouldRemindMeeting(at(15, 40), 300_000, undefined)).toBe(true)
   expect(shouldRemindMeeting(at(15, 40), 10_000, undefined)).toBe(false)
   expect(shouldRemindMeeting(at(16, 5), 10_000, undefined)).toBe(true)
   expect(shouldRemindMeeting(at(16, 5), 10_000, '2026-11-16')).toBe(false)
+})
+
+test('the meetings hover text always says when the next meeting is', () => {
+  const at = (h: number, mi: number) => new Date(2026, 10, 16, h, mi).getTime()
+  const mtg = (start: string, end: string) => ({ start, end, subject: 'x', location: '', allDay: false })
+  const on = (meetings: ReturnType<typeof mtg>[]) => ({ outlook: 'on', meetings })
+
+  // one still to come
+  expect(meetLight(on([mtg('2026-11-16T13:30', '2026-11-16T14:00')]), at(13, 0)).short).toContain('next meeting at 1:30pm')
+  // one is on now and another follows: name the follower, not just "one is on now"
+  const busy = on([mtg('2026-11-16T13:30', '2026-11-16T14:00'), mtg('2026-11-16T15:00', '2026-11-16T16:00')])
+  expect(meetLight(busy, at(13, 40)).short).toContain('one is on now')
+  expect(meetLight(busy, at(13, 40)).short).toContain('next meeting at 3:00pm')
+  // one is on now and it is the last of the day: the next is tomorrow's first
+  const last = on([mtg('2026-11-16T13:30', '2026-11-16T14:00'), mtg('2026-11-17T08:00', '2026-11-17T08:30')])
+  expect(meetLight(last, at(13, 40)).short).toContain('next meeting tomorrow at 8:00am')
+  // nothing left today: tomorrow's first
+  expect(meetLight(on([mtg('2026-11-17T08:00', '2026-11-17T08:30')]), at(17, 0)).short).toContain('next meeting tomorrow at 8:00am')
+  // nothing today or tomorrow: say so rather than staying silent
+  expect(meetLight(on([]), at(17, 0)).short).toContain('none tomorrow')
+  expect(meetLight(on([mtg('2026-11-16T13:30', '2026-11-16T14:00')]), at(13, 40)).short).toContain('none tomorrow')
 })
 
 test('headline names what needs you, and Ready is green', () => {

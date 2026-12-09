@@ -320,10 +320,13 @@ export function meetLight(m, nowMs) {
     ...left.map((x) => '  ' + line(x)),
     first ? 'Tomorrow: ' + tom.length + ' meeting(s), first at ' + clock12(first.start) + '  ' + first.subject : 'Tomorrow: no meetings',
   ]
-  const next = left[0]
+  // The hover text always names the next meeting: the next one today that has not started, else tomorrow's first, else says there is none
+  const upcoming = left.find((x) => Date.parse(x.start) > nowMs)
+  const onNow = left.length > 0 && Date.parse(left[0].start) <= nowMs
+  const nextText = upcoming ? 'next meeting at ' + clock12(upcoming.start) : first ? 'next meeting tomorrow at ' + clock12(first.start) : onNow ? 'none after it today, and none tomorrow' : 'none tomorrow'
   const short = left.length
-    ? left.length + ' meeting(s) left today; ' + (Date.parse(next.start) <= nowMs ? 'one is on now' : 'next at ' + clock12(next.start)) + (first ? '. Tomorrow starts at ' + clock12(first.start) : '')
-    : 'No more meetings today' + (first ? '. Tomorrow starts at ' + clock12(first.start) : '')
+    ? left.length + ' meeting(s) left today; ' + (onNow ? 'one is on now; ' : '') + nextText + (upcoming && first ? '. Tomorrow starts at ' + clock12(first.start) : '')
+    : 'No more meetings today' + (first ? ', next meeting tomorrow at ' + clock12(first.start) : ', and none tomorrow')
   // Nothing left today: the light says when the next meeting is (tomorrow's first) instead of a bare 0
   const value = left.length ? String(left.length) : first ? clock12(first.start) : '0'
   return { color: soon ? COLORS.amber : left.length ? COLORS.teal : COLORS.green, value, short, detail, tomorrowFirst: first ? clock12(first.start) : undefined }

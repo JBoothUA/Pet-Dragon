@@ -1208,7 +1208,8 @@ function checkSleepy($) {
 // Lights the headline never counts: the next release's open tickets and the daily spend are not something you can act on right now
 // bitbucket (PRs): your own PRs wait on your peers to review them, so they are not yours to act on. The Review light is.
 // coreapi: Core being down is normal between runs. The light still turns red and "down" still starts it, but it is not a "needs you" item.
-const NOT_FOR_HEADLINE = new Set(['ship', 'cost', 'cache', 'aiqa', 'bugs', 'bitbucket', 'points', 'pod', 'pc', 'coreapi'])
+// meet: a meeting about to start still turns the Mtgs light amber, but the calendar is not something you act on, so it is not a "needs you" item.
+const NOT_FOR_HEADLINE = new Set(['ship', 'cost', 'cache', 'aiqa', 'bugs', 'bitbucket', 'points', 'pod', 'pc', 'coreapi', 'meet'])
 const currentHeadline = () => headline(SOURCES.filter((s) => !NOT_FOR_HEADLINE.has(s.id)).map((s) => ({ label: s.hl ?? s.label, light: lights[s.id] })))
 
 function moodNow() {
