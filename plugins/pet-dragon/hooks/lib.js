@@ -1541,6 +1541,74 @@ export function suggestSkills(prompt, skills, { max = 2, minScore = 2, exclude =
   return scored.slice(0, max)
 }
 
+// ---- Plugins you may not know about ----
+// Reads the output of scripts/catalog-probe.ps1: every plugin in the marketplaces you have added that is not installed yet.
+export function parseCatalog(stdout) {
+  const installed = new Set()
+  const out = []
+  let kind = ''
+  for (const line of String(stdout ?? '').split(/\r?\n/)) {
+    const head = /^@@(installed|marketplace)\s*(.*)$/.exec(line.trim())
+    if (head) {
+      kind = head[1] === 'installed' ? 'installed' : head[2].trim()
+      continue
+    }
+    if (!kind || !line.trim().startsWith('{')) continue
+    let doc
+    try {
+      doc = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (kind === 'installed') {
+      for (const key of Object.keys(doc.plugins ?? {})) installed.add(key.split('@')[0])
+    } else {
+      for (const p of doc.plugins ?? []) {
+        if (p?.name && p.description) out.push({ name: p.name, marketplace: kind, description: String(p.description), category: String(p.category ?? '') })
+      }
+    }
+  }
+  const seen = new Set()
+  return out
+    .filter((p) => !installed.has(p.name) && !seen.has(p.name) && seen.add(p.name))
+    .map((p) => ({ ...p, nameWords: tokenize(p.name.replace(/[-_]/g, ' ')), descWords: tokenize(p.description) }))
+}
+
+// Same word scoring as suggestSkills, but a higher bar (default 5: a name word plus a description word, or three description
+// words) because these are not installed and every miss is noise. exclude holds plugin names already offered or declined.
+export function suggestCatalog(prompt, catalog, { max = 1, minScore = 5, exclude = new Set() } = {}) {
+  const words = tokenize(prompt)
+  const lower = String(prompt).toLowerCase()
+  const scored = []
+  for (const p of catalog ?? []) {
+    if (exclude.has(p.name) || lower.includes(p.name.toLowerCase())) continue
+    let score = 0
+    const hits = []
+    for (const w of words) {
+      if (p.nameWords.has(w)) {
+        score += 3
+        hits.push(w)
+      } else if (p.descWords.has(w)) {
+        score += 1
+        hits.push(w)
+      }
+    }
+    if (score >= minScore) scored.push({ name: p.name, marketplace: p.marketplace, description: p.description, score, hits })
+  }
+  scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+  return scored.slice(0, max)
+}
+
+// ---- Reply style ----
+// A standing instruction added to each prompt. voice = /speak replies are on (the ~/.claude/speak.on flag): shorter still.
+export const STYLE_NOTE =
+  'Reply style (standing user preference): very concise and short. Use a table or grid whenever the answer is a list, a comparison or several facts. No preamble, no recap.'
+export const VOICE_STYLE_NOTE =
+  'Voice replies are ON, so your answer is read aloud: be even more concise. At most 1-2 short spoken sentences, no tables, code blocks, symbols or lists, nothing that sounds wrong spoken. Offer detail only if asked.'
+export function styleNote(voiceOn) {
+  return voiceOn ? STYLE_NOTE + ' ' + VOICE_STYLE_NOTE : STYLE_NOTE
+}
+
 // Greedy word wrap into at most `maxLines` lines, each padded to `width`; the last is ellipsized if text remains.
 export function wrapLines(text, width, maxLines = 2) {
   const words = String(text ?? '').replace(/\s+/g, ' ').trim().split(' ')

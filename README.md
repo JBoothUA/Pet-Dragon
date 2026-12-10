@@ -90,8 +90,13 @@ Dragon gets better at this as you use it:
 - **It learns.** Each skill you accept earns up to +3 points on later prompts, and every third decline takes one back. This lives in the plugin store, so it carries across sessions. Learning only nudges a skill that already matched your words; it never creates a suggestion on its own.
 - **It reads files.** Files Claude has edited this session and the files in your git diff point at skills (`core-api/` → `c3-backend`, `phoenix-ui/` → `c3-frontend`, `bff/` → `c3-bff`, `MainDBMigrations` → `c3-database`, `open-api/` → `c3-codegen`, test files → the testing skills). Each such file adds 1 point, up to 2, and only when your prompt's words already matched, so it cannot suggest a skill out of the blue. The rules are `PATH_RULES` in `hooks/lib.js`.
 - **Paths you type count more.** Writing a path such as `phoenix-ui/src/...` in your prompt adds 3 points, enough to suggest the skill on its own.
+- **Plugins you don't have.** When no installed skill fits, Dragon also scans every plugin in the marketplaces you have added (the official one, your company's, and so on; read by `scripts/catalog-probe.ps1`, refreshed hourly) that is not installed yet. If one clearly fits (a stricter bar of 5 points), it offers it once per session and can show the `/plugin install name@marketplace` command. It never installs anything itself.
 
 Slash commands, short prompts, and prompts typed while Claude is working are never interrupted. Set `skill_suggestions` to `off` to disable suggestions entirely.
+
+## Reply style
+
+Every prompt you type carries a standing note: answer very concisely, and in a table or grid when the answer is a list or comparison. While `/speak` voice replies are on (the `~/.claude/speak.on` flag), the note asks for even shorter answers: one or two plain spoken sentences, no tables or code. The wording is `STYLE_NOTE` and `VOICE_STYLE_NOTE` in `hooks/lib.js`.
 
 ## Speak toggle
 

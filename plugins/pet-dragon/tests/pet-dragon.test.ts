@@ -66,6 +66,9 @@ import {
   testKind,
   indexSkills,
   suggestSkills,
+  parseCatalog,
+  suggestCatalog,
+  styleNote,
   pathSignals,
   pathsInText,
   recordAffinity,
@@ -303,6 +306,31 @@ test('slash commands and unrelated prompts are never interrupted', async ($, on)
   await $.prompt.submit({ text: '/c3-pr-workflow', command: 'c3-pr-workflow', origin: { kind: 'composer' } })
   await $.prompt.submit({ text: 'what time is it in Denver right now', origin: { kind: 'composer' } })
   expect(asked.length).toBe(0)
+})
+
+test('plugins from your marketplaces that are not installed can be suggested; installed ones never are', () => {
+  const out = [
+    '@@installed',
+    JSON.stringify({ plugins: { 'figma@official': [{}] } }),
+    '@@marketplace official',
+    JSON.stringify({
+      plugins: [
+        { name: 'figma', description: 'Figma design files and components' },
+        { name: 'pdf-toolkit', description: 'Fill, merge and split PDF forms and documents' },
+      ],
+    }),
+  ].join('\n')
+  const catalog = parseCatalog(out)
+  expect(catalog.map((p: any) => p.name)).toEqual(['pdf-toolkit'])
+  expect(suggestCatalog('merge split fill pdf forms documents', catalog)[0]?.name).toBe('pdf-toolkit')
+  expect(suggestCatalog('what time is it', catalog)).toEqual([])
+  expect(suggestCatalog('merge split fill pdf forms documents', catalog, { exclude: new Set(['pdf-toolkit']) })).toEqual([])
+})
+
+test('the reply style note is concise, and shorter still with voice on', () => {
+  expect(styleNote(false)).toContain('table')
+  expect(styleNote(true)).toContain('Voice replies are ON')
+  expect(styleNote(false)).not.toContain('Voice replies')
 })
 
 test('typing turns Dragon orange unless Claude is busy or needs you', () => {

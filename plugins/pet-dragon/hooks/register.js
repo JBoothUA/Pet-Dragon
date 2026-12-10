@@ -86,6 +86,9 @@ import {
   localDay,
   indexSkills,
   suggestSkills,
+  parseCatalog,
+  suggestCatalog,
+  styleNote,
   pathSignals,
   pathsInText,
   recordAffinity,
@@ -197,6 +200,9 @@ const busy = {}
 let frame = 0
 let flapTimer = null
 let skills = []
+// Plugins from your marketplaces that are not installed yet, and the ones already offered this session
+let catalog = []
+const catalogOffered = new Set()
 const declined = new Set()
 let suggestionsOff = false
 let lastSuggestion = ''
@@ -1136,6 +1142,51 @@ async function loadSkills($) {
   }
 }
 
+// No installed skill fits: maybe a plugin in one of your marketplaces does. Offered once per plugin per session; it never installs anything, it shows the command.
+async function offerCatalog($, e, next) {
+  const [pick] = suggestCatalog(e.text, catalog, { max: 1, exclude: catalogOffered })
+  if (!pick) return next(e)
+  catalogOffered.add(pick.name)
+  const install = '/plugin install ' + pick.name + '@' + pick.marketplace
+  let answer = ''
+  try {
+    answer = await $.ui.ask('Dragon found a plugin you have not installed: ' + pick.name + ' (' + pick.marketplace + ') \u2014 ' + shorten(pick.description, 90) + '.', {
+      header: 'Dragon',
+      options: ['Show install command', 'No thanks', 'Stop suggesting'],
+    })
+  } catch {
+    answer = ''
+  }
+  if (answer === 'Show install command') $.ui.toast('Dragon: run ' + install)
+  if (answer === 'Stop suggesting') {
+    suggestionsOff = true
+    $.ui.toast('Skill suggestions off for this session. Turn them back on from /dragon.')
+  }
+  return next(e)
+}
+
+async function loadCatalog($) {
+  if (!isWindows) return
+  try {
+    const r = await $.process.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $.plugin.root + '\\scripts\\catalog-probe.ps1'], { timeoutMs: 30_000 })
+    catalog = r.exitCode === 0 ? parseCatalog(r.stdout) : []
+  } catch {
+    catalog = []
+  }
+}
+
+// Is /speak (voice replies) on? The same flag file speak-toggle.ps1 flips.
+async function voiceIsOn($) {
+  try {
+    const home = await $.env.get('USERPROFILE')
+    if (!isWindows || !home) return false
+    const r = await $.process.run(['cmd', '/c', 'if exist "' + home + '\\.claude\\speak.on" echo on'], { timeoutMs: 5_000 })
+    return /\bon\b/.test(String(r.stdout ?? ''))
+  } catch {
+    return false
+  }
+}
+
 function syncFlap($) {
   const flapping = session.state === 'working' || session.state === 'tool' || session.typing
   if (flapping) {
@@ -1429,7 +1480,9 @@ export function register(on, options) {
     $.clock.after(12_000, () => poll($, 'points'))
     // Nobody is here (the dragon is asleep): no point spawning git, twg and PowerShell every few seconds in every open session. Activity wakes it and noteActivity catches the lights up.
     for (const id of POLL_IDS) $.clock.every(intervalMs(id), () => (moodNow().asleep ? undefined : poll($, id)))
+    $.clock.after(13_000, () => loadCatalog($))
     $.clock.every(10 * 60_000, () => loadSkills($))
+    $.clock.every(60 * 60_000, () => loadCatalog($))
     $.clock.every(60_000, () => checkSleepy($))
     $.clock.every(60_000, () => checkMeetReminder($))
     $.clock.every(60_000, () => refreshContext($))
@@ -1492,8 +1545,13 @@ export function register(on, options) {
     return next(e)
   })
 
+  // Standing reply style (concise, tables when possible, extra short while voice replies are on) rides along on every
+  // composer prompt, so it is added here, in the one prompt.submit hook, whichever way the skill step below ends.
   // Skill suggestions: before a prompt goes out, offer related skills and let the user opt in.
-  on('prompt.submit', async ($, e, next) => {
+  on('prompt.submit', async ($, e, nextRaw) => {
+    const styled = !(e.command || e.isMeta || e.turnId || e.origin?.kind !== 'composer') && String(e.text ?? '').trim().length > 0
+    const styleCtx = styled ? styleNote(await voiceIsOn($)) : ''
+    const next = (ev) => nextRaw(styleCtx ? { ...ev, context: [...(ev.context ?? []), styleCtx] } : ev)
     if (suggestionsOff || e.command || e.isMeta || e.turnId || e.origin?.kind !== 'composer') return next(e)
     if (String(e.text ?? '').trim().length < 12) return next(e)
     if (skills.length === 0) await loadSkills($)
@@ -1508,7 +1566,7 @@ export function register(on, options) {
       affinity,
     })
     $.ui.log('pet-dragon: ' + skills.length + ' skills indexed, suggesting [' + picks.map((p) => p.name + ':' + p.score + '(' + p.hits.join(',') + ')').join(', ') + ']', { to: 'debug' })
-    if (picks.length === 0) return next(e)
+    if (picks.length === 0) return offerCatalog($, e, next)
     lastSuggestion = picks.map((p) => '/' + p.name).join(', ')
     $.ui.invalidate('ui.render')
 
