@@ -1,4 +1,7 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock, test as baseTest } from 'claude-code/testing'
+
+// Loading the plugin takes 1 to 5 s when the machine is busy (a pre-push hook, a build), which outran the 5 s default
+const test = (name: string, body: any) => baseTest(name, { timeoutMs: 30_000 }, body)
 import {
   COLORS,
   MOODS,

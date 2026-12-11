@@ -973,6 +973,7 @@ async function refreshContext($, { turnEnded } = {}) {
     await $.store.set('session-beats', beats)
     setLight('sessions', sessionsLight(Object.keys(beats).length), now)
     setLight('ctx', ctxLight(session.contextPct), now)
+    await voiceContextAlert($)
     dayPart = dayLight(day)
     setLight('cost', costLight(dayPart, monthPart), now)
     lastRateLimits = u?.rateLimits
@@ -1086,9 +1087,26 @@ let voiceBusy = false
 // A cute hello through the same Windows speech engine the /speak replies use (claude-speak.exe is a copy of powershell.exe the stop script can kill).
 // Fire and forget: the speech lasts a few seconds and the toggle should not wait for it.
 const HELLO = 'Hello! My name is Yoshi, your pet dragon. How can I help you?'
-function sayHello($, home) {
-  const script = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = 1; $s.Speak('" + HELLO + "')"
+function speakAloud($, home, text) {
+  const script = "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = 1; $s.Speak('" + String(text).replace(/'/g, '') + "')"
   $.process.run([home + '\\.claude\\hooks\\claude-speak.exe', '-NoProfile', '-Command', script], { timeoutMs: 30_000 }).catch(() => {})
+}
+function sayHello($, home) {
+  speakAloud($, home, HELLO)
+}
+
+// With voice replies on, say once when the context window passes the warning level (and again only after it drops well below it)
+let ctxAlerted = false
+async function voiceContextAlert($) {
+  const pct = session.contextPct
+  const warn = Number(opts.context_warn_percent)
+  if (typeof pct !== 'number') return
+  if (pct < warn - 10) ctxAlerted = false
+  if (pct < warn || ctxAlerted || !isWindows) return
+  ctxAlerted = true
+  if (!(await voiceIsOn($))) return
+  const home = await $.env.get('USERPROFILE')
+  if (home) speakAloud($, home, 'Context is ' + Math.round(pct) + ' percent full. Click the cache light to compact.')
 }
 async function dragonPressed($) {
   if (voiceBusy) return
