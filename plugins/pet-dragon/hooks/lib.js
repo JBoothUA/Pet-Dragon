@@ -1542,15 +1542,16 @@ export function suggestSkills(prompt, skills, { max = 2, minScore = 2, exclude =
 }
 
 // ---- Plugins you may not know about ----
-// Reads the output of scripts/catalog-probe.ps1: every plugin in the marketplaces you have added that is not installed yet.
+// Reads the output of scripts/catalog-probe.ps1: plugins you have not installed, from the marketplaces you have added
+// (installable) and from the wider plugin directory (link only).
 export function parseCatalog(stdout) {
   const installed = new Set()
   const out = []
   let kind = ''
   for (const line of String(stdout ?? '').split(/\r?\n/)) {
-    const head = /^@@(installed|marketplace)\s*(.*)$/.exec(line.trim())
+    const head = /^@@(installed|marketplace|directory)\s*(.*)$/.exec(line.trim())
     if (head) {
-      kind = head[1] === 'installed' ? 'installed' : head[2].trim()
+      kind = head[1] === 'marketplace' ? head[2].trim() : head[1]
       continue
     }
     if (!kind || !line.trim().startsWith('{')) continue
@@ -1562,9 +1563,16 @@ export function parseCatalog(stdout) {
     }
     if (kind === 'installed') {
       for (const key of Object.keys(doc.plugins ?? {})) installed.add(key.split('@')[0])
+    } else if (kind === 'directory') {
+      // Listings of plugins anywhere: no marketplace to install from, so only a link to the repository
+      for (const l of doc.listings ?? []) {
+        const name = doc.entryNames?.[l?.id]
+        if (!name || !l.summary || (l.surfaces && !l.surfaces.includes('claude_code'))) continue
+        out.push({ name, marketplace: '', description: String(l.summary), category: '', url: String(l.source?.repository?.url ?? '') })
+      }
     } else {
       for (const p of doc.plugins ?? []) {
-        if (p?.name && p.description) out.push({ name: p.name, marketplace: kind, description: String(p.description), category: String(p.category ?? '') })
+        if (p?.name && p.description) out.push({ name: p.name, marketplace: kind, description: String(p.description), category: String(p.category ?? ''), url: typeof p.homepage === 'string' ? p.homepage : '' })
       }
     }
   }
@@ -1593,7 +1601,7 @@ export function suggestCatalog(prompt, catalog, { max = 1, minScore = 5, exclude
         hits.push(w)
       }
     }
-    if (score >= minScore) scored.push({ name: p.name, marketplace: p.marketplace, description: p.description, score, hits })
+    if (score >= minScore) scored.push({ name: p.name, marketplace: p.marketplace, url: p.url, description: p.description, score, hits })
   }
   scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
   return scored.slice(0, max)

@@ -1160,22 +1160,34 @@ async function loadSkills($) {
   }
 }
 
-// No installed skill fits: maybe a plugin in one of your marketplaces does. Offered once per plugin per session; it never installs anything, it shows the command.
+// No installed skill fits: maybe a plugin from one of your marketplaces, or from the wider plugin directory, does.
+// Offered once per plugin per session. Marketplace plugins can be installed with one click (`claude plugin install`, never
+// auto-accepting a marketplace-declared command); directory-only ones get a link.
 async function offerCatalog($, e, next) {
   const [pick] = suggestCatalog(e.text, catalog, { max: 1, exclude: catalogOffered })
   if (!pick) return next(e)
   catalogOffered.add(pick.name)
-  const install = '/plugin install ' + pick.name + '@' + pick.marketplace
+  const spec = pick.name + '@' + pick.marketplace
+  const installable = Boolean(pick.marketplace)
+  const label = installable ? 'Install now' : 'Show link'
   let answer = ''
   try {
-    answer = await $.ui.ask('Dragon found a plugin you have not installed: ' + pick.name + ' (' + pick.marketplace + ') \u2014 ' + shorten(pick.description, 90) + '.', {
+    answer = await $.ui.ask('Dragon found a plugin you have not installed: ' + pick.name + (installable ? ' (' + pick.marketplace + ')' : ' (plugin directory)') + ' \u2014 ' + shorten(pick.description, 90) + '.', {
       header: 'Dragon',
-      options: ['Show install command', 'No thanks', 'Stop suggesting'],
+      options: [label, 'No thanks', 'Stop suggesting'],
     })
   } catch {
     answer = ''
   }
-  if (answer === 'Show install command') $.ui.toast('Dragon: run ' + install)
+  if (answer === 'Install now') {
+    try {
+      const r = await $.process.run(['claude', 'plugin', 'install', spec, '--json'], { timeoutMs: 120_000 })
+      $.ui.toast(r.exitCode === 0 ? 'Dragon installed ' + pick.name + '. Restart or /reload-plugins to use it.' : 'Dragon could not install ' + pick.name + ': ' + shorten(String(r.stderr || r.stdout || 'exit ' + r.exitCode).trim(), 100) + '. Try /plugin install ' + spec)
+    } catch (err) {
+      $.ui.toast('Dragon could not install ' + pick.name + ': ' + shorten(err?.message ?? err, 80))
+    }
+  }
+  if (answer === 'Show link') $.ui.toast('Dragon: ' + pick.name + (pick.url ? ' \u2014 ' + pick.url : ' is in the plugin directory (no link listed)'))
   if (answer === 'Stop suggesting') {
     suggestionsOff = true
     $.ui.toast('Skill suggestions off for this session. Turn them back on from /dragon.')

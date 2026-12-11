@@ -322,9 +322,21 @@ test('plugins from your marketplaces that are not installed can be suggested; in
         { name: 'pdf-toolkit', description: 'Fill, merge and split PDF forms and documents' },
       ],
     }),
+    '@@directory',
+    JSON.stringify({
+      listings: [
+        { id: 'p1', summary: 'Fill and merge PDF forms', surfaces: ['claude_code'], source: { repository: { url: 'https://github.com/x/pdf' } } },
+        { id: 'p2', summary: 'Compress video files with ffmpeg', surfaces: ['claude_code'], source: { repository: { url: 'https://github.com/x/video' } } },
+      ],
+      entryNames: { p1: 'pdf-toolkit', p2: 'video-squeezer' },
+    }),
   ].join('\n')
   const catalog = parseCatalog(out)
-  expect(catalog.map((p: any) => p.name)).toEqual(['pdf-toolkit'])
+  expect(catalog.map((p: any) => p.name)).toEqual(['pdf-toolkit', 'video-squeezer'])
+  // The marketplace copy wins over the directory one, so it stays installable
+  expect(catalog[0].marketplace).toBe('official')
+  expect(catalog[1].marketplace).toBe('')
+  expect(suggestCatalog('compress video files ffmpeg', catalog, { minScore: 4 })[0]?.url).toBe('https://github.com/x/video')
   expect(suggestCatalog('merge split fill pdf forms documents', catalog)[0]?.name).toBe('pdf-toolkit')
   expect(suggestCatalog('what time is it', catalog)).toEqual([])
   expect(suggestCatalog('merge split fill pdf forms documents', catalog, { exclude: new Set(['pdf-toolkit']) })).toEqual([])
