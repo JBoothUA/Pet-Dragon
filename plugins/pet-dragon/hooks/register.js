@@ -609,12 +609,16 @@ async function withoutMyApprovals($, json) {
   const all = json?.data?.pullRequests
   if (!Array.isArray(all) || !opts.my_account_id) return json
   const [workspace, repo] = String(opts.bitbucket_repo).split('/')
-  const numbers = all.filter((p) => !opts.pr_repo_id || p.repo?.id === opts.pr_repo_id).map((p) => prNumber(p.url)).filter(Boolean).slice(0, 30)
+  const numbers = all.filter((p) => !opts.pr_repo_id || p.repo?.id === opts.pr_repo_id).map((p) => prNumber(p.url)).filter(Boolean)
   if (numbers.length === 0) return json
   try {
-    const r = await $.process.run(['twg', 'bb', 'prs', 'get', ...numbers.map(String), '-w', workspace, '-r', repo, '-o', 'json', '--output-summary', 'none'], { timeoutMs: 180_000 })
-    const done = approvedByMe(parseJson(r.stdout), opts.my_account_id)
-    return done?.size ? { ...json, data: { ...json.data, pullRequests: all.filter((p) => !done.has(prNumber(p.url))) } } : json
+    // 30 PRs per call; every chunk is read, so a long review queue is not left uncleared past the first 30
+    const done = new Set()
+    for (let i = 0; i < numbers.length; i += 30) {
+      const r = await $.process.run(['twg', 'bb', 'prs', 'get', ...numbers.slice(i, i + 30).map(String), '-w', workspace, '-r', repo, '-o', 'json', '--output-summary', 'none'], { timeoutMs: 180_000 })
+      for (const n of approvedByMe(parseJson(r.stdout), opts.my_account_id) ?? []) done.add(n)
+    }
+    return done.size ? { ...json, data: { ...json.data, pullRequests: all.filter((p) => !done.has(prNumber(p.url))) } } : json
   } catch {
     return json
   }

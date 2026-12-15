@@ -931,6 +931,8 @@ test('PRs you already approved drop out of the review list', () => {
   const pr = (id, who, approved) => ({ ok: true, data: { id, participants: [{ user: { account_id: who }, approved }, { user: { account_id: 'other' }, approved: true }] } })
   const done = approvedByMe({ items: [pr(1, me, true), pr(2, me, false), pr(3, 'someone', true), { ok: false }] }, me)
   expect([...(done ?? [])]).toEqual([1])
+  const asked = { ok: true, data: { id: 4, participants: [{ user: { account_id: me }, approved: false, state: 'changes_requested' }] } }
+  expect([...(approvedByMe({ items: [asked] }, me) ?? [])]).toEqual([4])
   expect(approvedByMe({}, me)).toBeUndefined()
   expect(approvedByMe({ items: [] }, '')).toBeUndefined()
 })

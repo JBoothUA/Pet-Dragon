@@ -1251,13 +1251,13 @@ export function prNumber(url) {
 }
 
 // `twg bb prs get a b c` answers { items: [{ ok, data: { id, participants: [{ user: { account_id }, approved }] } }] }.
-// Returns the Set of PR numbers you have already approved; undefined when the answer cannot be read.
+// Returns the Set of PR numbers you have already approved or requested changes on (the ball is with the author); undefined when the answer cannot be read.
 export function approvedByMe(json, accountId) {
   if (!Array.isArray(json?.items) || !accountId) return undefined
   const done = new Set()
   for (const it of json.items) {
     const d = it?.ok ? it.data : undefined
-    if ((d?.participants ?? []).some((x) => x.user?.account_id === accountId && x.approved === true)) done.add(d.id)
+    if ((d?.participants ?? []).some((x) => x.user?.account_id === accountId && (x.approved === true || x.state === 'changes_requested'))) done.add(d.id)
   }
   return done
 }
