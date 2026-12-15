@@ -1188,6 +1188,8 @@ async function offerCatalog($, e, next) {
   }
   if (answer === 'Install now') {
     try {
+      // A pack from a marketplace you have not added yet needs that added first (adding an existing one is harmless)
+      if (pick.addMarketplace) await $.process.run(['claude', 'plugin', 'marketplace', 'add', pick.addMarketplace], { timeoutMs: 120_000 })
       const r = await $.process.run(['claude', 'plugin', 'install', spec, '--json'], { timeoutMs: 120_000 })
       $.ui.toast(r.exitCode === 0 ? 'Dragon installed ' + spec.split('@')[0] + (curated ? ' (it holds /' + pick.name + ')' : '') + '. Restart or /reload-plugins to use it.' : 'Dragon could not install ' + pick.name + ': ' + shorten(String(r.stderr || r.stdout || 'exit ' + r.exitCode).trim(), 100) + '. Try /plugin install ' + spec)
     } catch (err) {

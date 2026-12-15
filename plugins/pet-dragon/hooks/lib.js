@@ -1592,7 +1592,7 @@ export function curatedCatalog(installedNames = []) {
   for (const pack of CURATED_PACKS) {
     for (const [name, description] of pack.skills) {
       if (have.has(name)) continue
-      out.push({ name, spec: pack.spec, marketplace: pack.marketplace, description, category: 'curated', url: pack.url, nameWords: tokenize(name.replace(/[-_]/g, ' ')), descWords: tokenize(description) })
+      out.push({ name, spec: pack.spec, marketplace: pack.marketplace, addMarketplace: pack.addMarketplace ?? '', description, category: 'curated', url: pack.url, nameWords: tokenize(name.replace(/[-_]/g, ' ')), descWords: tokenize(description) })
     }
   }
   return out

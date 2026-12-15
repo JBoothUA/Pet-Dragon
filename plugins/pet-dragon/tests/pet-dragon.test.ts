@@ -355,6 +355,9 @@ test('hand-picked skills are only the opt-in ones, and skip what you already hav
   const pick = suggestCatalog('help me pin down the design and glossary terms with architecture decisions for this repo', all)[0]
   expect(pick?.name).toBe('grill-with-docs')
   expect(all[0].spec).toBe('mattpocock-skills@claude-plugins-official')
+  // Packs from marketplaces you may not have added carry the source to add first
+  expect(all.find((p: any) => p.name === 'pr-review-expert')).toMatchObject({ spec: 'engineering-advanced-skills@claude-code-skills', addMarketplace: 'alirezarezvani/claude-skills' })
+  expect(all.find((p: any) => p.name === 'debugging-wizard')?.spec).toBe('fullstack-dev-skills@fullstack-dev-skills')
 })
 
 test('the reply style note is concise, and shorter still with voice on', () => {
