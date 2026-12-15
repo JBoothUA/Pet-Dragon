@@ -88,6 +88,7 @@ import {
   suggestSkills,
   parseCatalog,
   suggestCatalog,
+  curatedCatalog,
   styleNote,
   pathSignals,
   pathsInText,
@@ -1168,15 +1169,17 @@ async function loadSkills($) {
 // Offered once per plugin per session. Marketplace plugins can be installed with one click (`claude plugin install`, never
 // auto-accepting a marketplace-declared command); directory-only ones get a link.
 async function offerCatalog($, e, next) {
-  const [pick] = suggestCatalog(e.text, catalog, { max: 1, exclude: catalogOffered })
+  // Your marketplaces' plugins first-class, then the hand-picked opt-in skills you have not installed
+  const [pick] = suggestCatalog(e.text, [...catalog, ...curatedCatalog(skills.map((s) => s.name))], { max: 1, exclude: catalogOffered })
   if (!pick) return next(e)
   catalogOffered.add(pick.name)
-  const spec = pick.name + '@' + pick.marketplace
+  const spec = pick.spec ?? pick.name + '@' + pick.marketplace
+  const curated = pick.category === 'curated'
   const installable = Boolean(pick.marketplace)
   const label = installable ? 'Install now' : 'Show link'
   let answer = ''
   try {
-    answer = await $.ui.ask('Dragon found a plugin you have not installed: ' + pick.name + (installable ? ' (' + pick.marketplace + ')' : ' (plugin directory)') + ' \u2014 ' + shorten(pick.description, 90) + '.', {
+    answer = await $.ui.ask('Dragon found ' + (curated ? 'a skill you run yourself' : 'a plugin') + ' you have not installed: ' + (curated ? '/' : '') + pick.name + (curated ? ' (' + spec + ')' : installable ? ' (' + pick.marketplace + ')' : ' (plugin directory)') + ' \u2014 ' + shorten(pick.description, 90) + '.', {
       header: 'Dragon',
       options: [label, 'No thanks', 'Stop suggesting'],
     })
@@ -1186,7 +1189,7 @@ async function offerCatalog($, e, next) {
   if (answer === 'Install now') {
     try {
       const r = await $.process.run(['claude', 'plugin', 'install', spec, '--json'], { timeoutMs: 120_000 })
-      $.ui.toast(r.exitCode === 0 ? 'Dragon installed ' + pick.name + '. Restart or /reload-plugins to use it.' : 'Dragon could not install ' + pick.name + ': ' + shorten(String(r.stderr || r.stdout || 'exit ' + r.exitCode).trim(), 100) + '. Try /plugin install ' + spec)
+      $.ui.toast(r.exitCode === 0 ? 'Dragon installed ' + spec.split('@')[0] + (curated ? ' (it holds /' + pick.name + ')' : '') + '. Restart or /reload-plugins to use it.' : 'Dragon could not install ' + pick.name + ': ' + shorten(String(r.stderr || r.stdout || 'exit ' + r.exitCode).trim(), 100) + '. Try /plugin install ' + spec)
     } catch (err) {
       $.ui.toast('Dragon could not install ' + pick.name + ': ' + shorten(err?.message ?? err, 80))
     }

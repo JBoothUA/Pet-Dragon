@@ -71,6 +71,7 @@ import {
   suggestSkills,
   parseCatalog,
   suggestCatalog,
+  curatedCatalog,
   styleNote,
   pathSignals,
   pathsInText,
@@ -340,6 +341,20 @@ test('plugins from your marketplaces that are not installed can be suggested; in
   expect(suggestCatalog('merge split fill pdf forms documents', catalog)[0]?.name).toBe('pdf-toolkit')
   expect(suggestCatalog('what time is it', catalog)).toEqual([])
   expect(suggestCatalog('merge split fill pdf forms documents', catalog, { exclude: new Set(['pdf-toolkit']) })).toEqual([])
+})
+
+test('hand-picked skills are only the opt-in ones, and skip what you already have', () => {
+  const all = curatedCatalog([])
+  const names = all.map((p: any) => p.name)
+  expect(names).toContain('grill-with-docs')
+  // Skills the model loads on its own (superpowers, tdd, code-review...) are never recommended
+  for (const auto of ['brainstorming', 'test-driven-development', 'systematic-debugging', 'tdd', 'code-review', 'diagnosing-bugs']) expect(names).not.toContain(auto)
+  // Already runnable, bare or plugin-qualified: left out
+  expect(curatedCatalog(['retro', 'mattpocock-skills:grill-me']).map((p: any) => p.name)).not.toEqual(expect.arrayContaining(['retro']))
+  expect(curatedCatalog(['mattpocock-skills:grill-me']).map((p: any) => p.name)).not.toContain('grill-me')
+  const pick = suggestCatalog('help me pin down the design and glossary terms with architecture decisions for this repo', all)[0]
+  expect(pick?.name).toBe('grill-with-docs')
+  expect(all[0].spec).toBe('mattpocock-skills@claude-plugins-official')
 })
 
 test('the reply style note is concise, and shorter still with voice on', () => {

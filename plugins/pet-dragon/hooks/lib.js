@@ -1,4 +1,5 @@
 // Pure helpers for pet-dragon: no mods API here, so they can be tested with plain Node.
+import { CURATED_PACKS } from './curated.js'
 
 export const COLORS = {
   ember: '#ffb347',
@@ -1580,6 +1581,21 @@ export function parseCatalog(stdout) {
   return out
     .filter((p) => !installed.has(p.name) && !seen.has(p.name) && seen.add(p.name))
     .map((p) => ({ ...p, nameWords: tokenize(p.name.replace(/[-_]/g, ' ')), descWords: tokenize(p.description) }))
+}
+
+// The hand-picked opt-in skills (hooks/curated.js) in the same shape as parseCatalog's entries, minus the ones already
+// there: installedNames are the skill names you can run now ("grill-me" or "plugin:grill-me"; the part after the colon counts).
+// spec is what `claude plugin install` takes, so installing one skill brings its pack.
+export function curatedCatalog(installedNames = []) {
+  const have = new Set([...installedNames].map((n) => String(n).split(':').pop().toLowerCase()))
+  const out = []
+  for (const pack of CURATED_PACKS) {
+    for (const [name, description] of pack.skills) {
+      if (have.has(name)) continue
+      out.push({ name, spec: pack.spec, marketplace: pack.marketplace, description, category: 'curated', url: pack.url, nameWords: tokenize(name.replace(/[-_]/g, ' ')), descWords: tokenize(description) })
+    }
+  }
+  return out
 }
 
 // Same word scoring as suggestSkills, but a higher bar (default 5: a name word plus a description word, or three description
