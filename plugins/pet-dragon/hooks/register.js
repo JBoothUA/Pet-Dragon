@@ -310,6 +310,43 @@ function lightUrl(id) {
   return undefined
 }
 
+// What a click on a light does. Shared by the light's own button and the headline dot.
+async function openLight($, id) {
+  const l = lights[id]
+  if (id === 'git' && (await reviewChanges($))) return
+  if ((id === 'git' || id === 'drift') && (await syncBehind($, id))) return
+  // A test light that could not get a result has nothing worth opening: a click runs it again
+  const kind = id === 'tests' ? 'be' : id === 'fe-tests' ? 'fe' : undefined
+  if (kind && testNeedsRun(l)) return runTestKind($, kind, true)
+  // Any other test light that is not running: ask, then run the suite again
+  if (kind && !testBusy[kind] && l?.value !== 'queued') {
+    if (await confirmTestRun($, kind)) runTestKind($, kind, true, true)
+    return
+  }
+  if (id === 'cache' || id === 'ctx') return compactNow($)
+  if (id === 'teams' && l?.value === 'off') return startTeams($)
+  const url = lightUrl(id)
+  if (url) openUrl($, url)
+  else $.ui.open({ id: PANE, title: 'Pet Dragon', focus: true, closeOnEscape: true })
+}
+
+// A click on the headline dot: list what needs you (worst first, as the headline does), ask once, then do what a click on each light would do
+async function handleAllNeeds($) {
+  const bad = SOURCES.filter((s) => !NOT_FOR_HEADLINE.has(s.id) && (lights[s.id]?.color === COLORS.red || lights[s.id]?.color === COLORS.amber))
+  bad.sort((a, b) => (lights[a.id].color === COLORS.red ? 0 : 1) - (lights[b.id].color === COLORS.red ? 0 : 1))
+  if (bad.length === 0) return $.ui.toast('All clear: nothing needs you.')
+  const names = bad.map((s) => s.hl ?? s.label)
+  const go = 'Yes, go through them'
+  let answer = ''
+  try {
+    answer = await $.ui.ask('Handle ' + names.join(' and ') + ' now? Each one opens or asks as if you had clicked it.', { header: 'Dragon', options: [go, 'Not now'] })
+  } catch {
+    return
+  }
+  if (answer !== go) return
+  for (const s of bad) await openLight($, s.id)
+}
+
 async function openUrl($, url) {
   try {
     await $.process.run(
@@ -1735,11 +1772,18 @@ export function register(on, options) {
     const headlineRow = Box({
       key: 'drg-headline',
       flexDirection: 'row',
-      columnGap: 2,
+      columnGap: 0,
       children: [
+        Button({
+          key: 'drg-headline-dot',
+          plain: true,
+          hover: { scope: 'drg-headline', underline: true },
+          onPress: () => handleAllNeeds($),
+          children: [Text({ color: head.color, bold: true, children: ['\u25cf '] })],
+        }),
         Text({
           wrap: 'truncate-end',
-          children: [Text({ color: head.color, bold: true, children: ['\u25cf '] }), Text({ color: head.level === 'green' ? head.color : undefined, bold: head.level !== 'green', children: [head.text] })],
+          children: [Text({ color: head.level === 'green' ? head.color : undefined, bold: head.level !== 'green', children: [head.text] })],
         }),
       ],
     })
@@ -1784,23 +1828,7 @@ export function register(on, options) {
           ...cellsFor(row, (s, part) => {
             const l = lights[s.id]
             const color = l?.color ?? COLORS.grey
-            const open = async () => {
-              if (s.id === 'git' && (await reviewChanges($))) return
-              if ((s.id === 'git' || s.id === 'drift') && (await syncBehind($, s.id))) return
-              // A test light that could not get a result has nothing worth opening: a click runs it again
-              const kind = s.id === 'tests' ? 'be' : s.id === 'fe-tests' ? 'fe' : undefined
-              if (kind && testNeedsRun(l)) return runTestKind($, kind, true)
-              // Any other test light that is not running: ask, then run the suite again
-              if (kind && !testBusy[kind] && l?.value !== 'queued') {
-                if (await confirmTestRun($, kind)) runTestKind($, kind, true, true)
-                return
-              }
-              if (s.id === 'cache' || s.id === 'ctx') return compactNow($)
-              if (s.id === 'teams' && l?.value === 'off') return startTeams($)
-              const url = lightUrl(s.id)
-              if (url) openUrl($, url)
-              else $.ui.open({ id: PANE, title: 'Pet Dragon', focus: true, closeOnEscape: true })
-            }
+            const open = () => openLight($, s.id)
             // CoreAPI: the name still opens Swagger; the database text is its own target and offers the other database, or a start when it is down
             const dbTarget = s.id === 'coreapi' ? dbSwitchTarget(l) : undefined
             if (dbTarget || (s.id === 'coreapi' && coreIsDown(l))) {
@@ -1862,6 +1890,7 @@ export function register(on, options) {
       { scope: 'drg-mood', text: mood.label + ': ' + mood.short, more: 'Click the dragon to turn /speak voice replies on or off' },
       { scope: 'drg-coreapi-db', text: 'CoreAPI database: ' + (lights.coreapi?.value ?? '?'), more: dbSwitchTarget(lights.coreapi) ? 'Click to switch CoreAPI to your ' + dbSwitchTarget(lights.coreapi) + ' DB (asks first)' : coreIsDown(lights.coreapi) ? 'Click to start CoreAPI on your local or Docker DB (asks first)' : '' },
       { scope: 'drg-apis', text: 'APIs: CoreAPI, BFF, MoveDocs and the UI dev server', more: 'Click to start whichever are not running' },
+      { scope: 'drg-headline', text: currentHeadline().text, more: 'Click the dot to go through everything that needs you, as if you had clicked each light (asks first)' },
       { scope: 'drg-standup', text: 'Standup: what changed in Jira, PRs and your commits since the previous working day', more: 'Click to print it in the chat' },
       ...SOURCES.map((s) => {
         const l = lights[s.id]
